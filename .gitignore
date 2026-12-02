@@ -1,0 +1,17 @@
+.gradle/
+.idea/
+.toolchain/
+.claude/
+build/
+dist/
+local.properties
+app/build/
+*.iml
+*.apk
+node_modules/
+client/node_modules/
+client/dist/
+client/tsconfig.tsbuildinfo
+data/
+.env
+.env.*

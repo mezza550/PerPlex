@@ -1,0 +1,19 @@
+{
+  "name": "perplex",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Self-hosted Plex Web/PWA client with multi-user profiles, watch history, resume playback, and playlists.",
+  "scripts": {
+    "install:all": "npm install && npm --prefix client install",
+    "dev:server": "node --watch server/index.js",
+    "dev:client": "npm --prefix client run dev",
+    "build": "npm --prefix client run build",
+    "start": "node server/index.js",
+    "test:server": "node --test server/test/*.test.js"
+  },
+  "dependencies": {
+    "cookie-parser": "^1.4.7",
+    "express": "^4.21.2"
+  }
+}
