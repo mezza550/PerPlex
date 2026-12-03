@@ -6,6 +6,8 @@ PerPlex is a self-hosted web/PWA client for watching the movies and TV shows on 
 
 **Status:** PerPlex works end to end on a home network and is shared as a starting point for others to build on. Read [Known gaps](#known-gaps) before relying on it, and don't expose it to the internet.
 
+*PerPlex is an independent, unofficial project and is not affiliated with or endorsed by Plex, Inc.*
+
 ## Requirements
 
 - **Node.js 22.18+** (uses built-in `node:sqlite`)
