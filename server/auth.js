@@ -77,6 +77,30 @@ export function requireAuth(req, res, next) {
   return next();
 }
 
+// True when the request comes from the machine PerPlex runs on.
+// Uses the socket address only; proxy headers like X-Forwarded-For are not trusted.
+export function isLoopbackRequest(req) {
+  const addr = req.socket?.remoteAddress || '';
+  return addr === '::1' || addr.startsWith('127.') || addr.startsWith('::ffff:127.');
+}
+
+export function isLocalSetupAllowed(req) {
+  return process.env.PERPLEX_ALLOW_REMOTE_SETUP === '1' || isLoopbackRequest(req);
+}
+
+// First-run setup can read this PC's Plex token and creates the admin profile, so until setup
+// is finished it only answers requests from the PerPlex machine itself.
+// Set PERPLEX_ALLOW_REMOTE_SETUP=1 to allow setup from another device (for example, Docker).
+export function requireLocalSetup(req, res, next) {
+  if (isLocalSetupAllowed(req)) return next();
+  return res.status(403).json({ error: localSetupMessage(req) });
+}
+
+export function localSetupMessage(req) {
+  const port = req.socket?.localPort || 32410;
+  return `Finish setup on the computer running PerPlex: open http://localhost:${port} there.`;
+}
+
 export function requireAdmin(req, res, next) {
   if (!req.user) {
     return res.status(401).json({ error: 'Authentication required' });

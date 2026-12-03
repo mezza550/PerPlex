@@ -9,16 +9,30 @@ import {
 import {
   createSession,
   hashSecret,
+  isLocalSetupAllowed,
+  localSetupMessage,
   requireAdmin,
+  requireLocalSetup,
   setSessionCookie,
 } from '../auth.js';
-import { normalizePlexUrl, testPlexConnection } from '../plex.js';
+import { isLoopbackUrl, normalizePlexUrl, testPlexConnection } from '../plex.js';
 import { detectLocalPlexToken } from '../localPlex.js';
 
 const router = express.Router();
 
+// Token rules: the saved Plex token is only ever sent to the saved Plex address, and a token read
+// from this PC's Plex install is only sent to an address on this PC. A typed-in URL therefore
+// can't be used to collect a token. To point PerPlex at a different server, enter that server's token.
+const DETECTED_TOKEN_LOCAL_ONLY =
+  'The token found on this PC can only be used with a Plex address on this PC (http://127.0.0.1:32400). Enter a token to use another address.';
+const NEW_URL_NEEDS_TOKEN = 'Enter the Plex token for this server address.';
+
+function savedPlexUrl() {
+  return normalizePlexUrl(getSetting('plex_url', 'http://127.0.0.1:32400'));
+}
+
 // Before setup only: is there a Plex server on this PC whose token we can read?
-router.get('/detect', async (_req, res) => {
+router.get('/detect', requireLocalSetup, async (_req, res) => {
   if (isSetupComplete()) return res.status(403).json({ error: 'Setup is already complete.' });
   const token = await detectLocalPlexToken();
   if (!token) return res.json({ found: false });
@@ -45,21 +59,30 @@ router.get('/status', (_req, res) => {
 
 router.post('/test-plex', async (req, res) => {
   const { plexUrl, plexToken } = req.body || {};
-  // Allow testing before setup is complete, or by an admin after setup
-  if (isSetupComplete() && (!req.user || req.user.role !== 'admin')) {
+  // Allowed during first-run setup from this PC, or by an admin after setup
+  const setupDone = isSetupComplete();
+  if (setupDone && (!req.user || req.user.role !== 'admin')) {
     return res.status(403).json({ error: 'Admin permission required' });
   }
+  if (!setupDone && !isLocalSetupAllowed(req)) {
+    return res.status(403).json({ error: localSetupMessage(req) });
+  }
 
-  const tokenToUse =
-    String(plexToken || '').trim() ||
-    (isSetupComplete() ? getSetting('plex_token', '') : '');
+  const targetUrl = normalizePlexUrl(plexUrl);
+  let tokenToUse = String(plexToken || '').trim();
+  if (!tokenToUse && setupDone) {
+    if (targetUrl !== savedPlexUrl()) {
+      return res.status(400).json({ error: NEW_URL_NEEDS_TOKEN });
+    }
+    tokenToUse = getSetting('plex_token', '');
+  }
 
   if (!tokenToUse) {
     return res.status(400).json({ error: 'Please enter a Plex token.' });
   }
 
   try {
-    const info = await testPlexConnection(plexUrl || 'http://127.0.0.1:32400', tokenToUse);
+    const info = await testPlexConnection(targetUrl, tokenToUse);
     return res.json({ ok: true, ...info });
   } catch (err) {
     return res.status(err.status || 502).json({
@@ -69,14 +92,18 @@ router.post('/test-plex', async (req, res) => {
   }
 });
 
-router.post('/complete', async (req, res) => {
+router.post('/complete', requireLocalSetup, async (req, res) => {
   if (isSetupComplete()) {
     return res.status(400).json({ error: 'Setup is already complete.' });
   }
 
   const { plexUrl, adminUser, extraUsers = [], useDetectedToken } = req.body || {};
+  const normalizedUrl = normalizePlexUrl(plexUrl);
   let { plexToken } = req.body || {};
   if (useDetectedToken && !plexToken) {
+    if (!isLoopbackUrl(normalizedUrl)) {
+      return res.status(400).json({ error: DETECTED_TOKEN_LOCAL_ONLY });
+    }
     plexToken = await detectLocalPlexToken();
   }
 
@@ -90,7 +117,6 @@ router.post('/complete', async (req, res) => {
     return res.status(400).json({ error: 'Password must be at least 4 characters.' });
   }
 
-  const normalizedUrl = normalizePlexUrl(plexUrl || 'http://127.0.0.1:32400');
   const trimmedToken = String(plexToken).trim();
 
   // Verify Plex connection unless explicitly skipped (for offline tests)
@@ -176,8 +202,20 @@ router.get('/plex-settings', requireAdmin, (_req, res) => {
 router.put('/plex-settings', requireAdmin, async (req, res) => {
   const { plexUrl, plexToken, useDetectedToken } = req.body || {};
   const nextUrl = normalizePlexUrl(plexUrl || getSetting('plex_url', 'http://127.0.0.1:32400'));
-  const detected = useDetectedToken ? await detectLocalPlexToken() : '';
-  const nextToken = detected || String(plexToken || '').trim() || getSetting('plex_token', '');
+  let nextToken = '';
+  if (useDetectedToken) {
+    if (!isLoopbackUrl(nextUrl)) {
+      return res.status(400).json({ error: DETECTED_TOKEN_LOCAL_ONLY });
+    }
+    nextToken = (await detectLocalPlexToken()) || '';
+  }
+  nextToken = nextToken || String(plexToken || '').trim();
+  if (!nextToken) {
+    if (nextUrl !== savedPlexUrl()) {
+      return res.status(400).json({ error: NEW_URL_NEEDS_TOKEN });
+    }
+    nextToken = getSetting('plex_token', '');
+  }
 
   if (!nextToken) {
     return res.status(400).json({ error: 'Plex token is required.' });

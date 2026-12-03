@@ -81,9 +81,11 @@ router.post('/profile-login', (req, res) => {
     if (!verifySecret(String(password), row.password_hash)) {
       return res.status(401).json({ error: 'Incorrect password.' });
     }
+  } else if (row.role === 'admin') {
+    // Admins manage the Plex connection and other profiles, so they always need a PIN or password.
+    return res.status(401).json({ error: 'Enter the password for this admin profile.' });
   }
-  // If user has no PIN and did not supply a password, allow one-tap household LAN profile login
-  // (classic Netflix/Plex Home profile tap experience) unless password auth is explicitly desired.
+  // A member profile with no PIN signs in with one tap, like a household profile picker.
 
   const oldToken = req.cookies?.[SESSION_COOKIE_NAME];
   if (oldToken) deleteSession(oldToken);

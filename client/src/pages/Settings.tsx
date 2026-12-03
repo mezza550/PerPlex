@@ -375,7 +375,7 @@ function PlexCard() {
   };
 
   return (
-    <Card title="Plex connection" description="Admin only. The token stays on the PerPlex server and is never sent to phones.">
+    <Card title="Plex connection" description="Admin only. The token stays on the PerPlex server and is never sent to phones. A new server address needs that server's token.">
       <div className="space-y-2">
         <input className={input} value={plexUrl} onChange={(e) => setPlexUrl(e.target.value)} placeholder="http://127.0.0.1:32400" />
         <input

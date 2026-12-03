@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Loader2, Plus, Server, Trash2, UserPlus } from 'lucide-react';
-import { apiFetch } from '../api';
+import { ApiError, apiFetch } from '../api';
 import { useAuth } from '../context/AuthContext';
 import type { User } from '../types';
 import { AVATAR_COLORS, AVATAR_EMOJIS } from '../utils/format';
@@ -51,9 +51,11 @@ export default function Setup() {
         setDetected(d);
         if (!d.found) setManual(true);
       })
-      .catch(() => {
+      .catch((e) => {
         setDetected({ found: false });
         setManual(true);
+        // Setup only runs on the PerPlex computer; show the server's explanation if that's why.
+        if (e instanceof ApiError && e.status === 403) setError(e.message);
       });
   }, []);
 
@@ -190,7 +192,7 @@ export default function Setup() {
             <UserPlus className="w-4 h-4 text-amber-400" /> Profiles
           </div>
           <p className="text-xs text-zinc-400 -mt-3">
-            The first profile is the admin and can manage the Plex connection and other profiles. A PIN is optional;
+            The first profile is the admin and can manage the Plex connection and other profiles. It always signs in with its PIN or password. For other profiles a PIN is optional;
             profiles without one open with a tap.
           </p>
           {profiles.map((p, i) => (

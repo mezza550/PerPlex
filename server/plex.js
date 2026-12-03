@@ -21,6 +21,16 @@ export function normalizePlexUrl(raw) {
   return url.replace(/\/+$/, '');
 }
 
+// True when a Plex URL points at this machine (127.x.x.x, localhost, or ::1).
+export function isLoopbackUrl(raw) {
+  try {
+    const host = new URL(normalizePlexUrl(raw)).hostname.toLowerCase();
+    return host === 'localhost' || host === '[::1]' || /^127\.\d+\.\d+\.\d+$/.test(host);
+  } catch {
+    return false;
+  }
+}
+
 export function getPlexConfig() {
   return {
     baseUrl: normalizePlexUrl(getSetting('plex_url', 'http://127.0.0.1:32400')),

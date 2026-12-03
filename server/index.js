@@ -71,7 +71,8 @@ function getLanIps() {
   const nets = os.networkInterfaces();
   const ips = [];
   for (const [name, list] of Object.entries(nets)) {
-    if (/loopback|wsl|vethernet|docker|surfshark|wireguard|tailscale/i.test(name)) continue;
+    // Skip loopback, virtual, and VPN adapters so only real Wi-Fi/Ethernet addresses are printed.
+    if (/loopback|wsl|vethernet|docker|vpn|wireguard|tailscale|zerotier|\btap\b|\btun\b/i.test(name)) continue;
     for (const net of list || []) {
       if (net.family === 'IPv4' && !net.internal && !net.address.startsWith('169.254.')) {
         ips.push({ name, address: net.address });

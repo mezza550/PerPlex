@@ -39,15 +39,18 @@ export default function Login() {
     }
   };
 
+  // Members without a PIN sign in with one tap. Admins always need a PIN or their password.
+  const needsPasswordOnly = (p: ProfileSummary) => !p.hasPin && p.role === 'admin';
+
   const choose = (p: ProfileSummary) => {
-    if (!p.hasPin) {
+    if (!p.hasPin && !needsPasswordOnly(p)) {
       signIn(p);
       return;
     }
     setSelected(p);
     setPin('');
     setPassword('');
-    setUsePassword(false);
+    setUsePassword(needsPasswordOnly(p));
     setError('');
   };
 
@@ -75,7 +78,7 @@ export default function Login() {
                   style={{ backgroundColor: p.avatarColor }}
                 >
                   {p.avatarEmoji}
-                  {p.hasPin && (
+                  {(p.hasPin || needsPasswordOnly(p)) && (
                     <span className="absolute -bottom-1.5 -right-1.5 w-7 h-7 rounded-full bg-[#0b0d12] flex items-center justify-center">
                       <Lock className="w-3.5 h-3.5 text-zinc-300" />
                     </span>
@@ -133,6 +136,9 @@ export default function Login() {
                 signIn(selected, { password });
               }}
             >
+              {needsPasswordOnly(selected) && (
+                <div className="text-center text-sm text-zinc-400">Admin profiles sign in with a password.</div>
+              )}
               <input className={input} type="password" placeholder="Password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
               <button type="submit" className={`${btn.primary} w-full`} disabled={busy || !password}>
                 {busy && <Loader2 className="w-4 h-4 animate-spin" />} Sign in
