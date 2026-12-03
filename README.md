@@ -13,12 +13,14 @@ PerPlex is a self-hosted web/PWA client for watching the movies and TV shows on 
 
 ## Quick start
 
+**New to PerPlex? Follow the step-by-step [setup guide](SETUP.md).** It covers Plex requirements, installing on Windows, macOS, or Linux, connecting phones, and building and installing the Android app. The commands below are the short version.
+
 ### Windows (PowerShell)
 
 From the project folder:
 
 ```powershell
-.\start-perplex.ps1
+powershell -ExecutionPolicy Bypass -File .\start-perplex.ps1
 ```
 
 ### macOS / Linux (or manual start on Windows)
@@ -40,8 +42,8 @@ Phones/TV:  http://192.168.1.100:32410  (Wi-Fi)
 
 You can register a Windows scheduled task named **PerPlex** that starts the server hidden whenever you sign in, logging output to `data\perplex.log`:
 
-- Install or update the task: `.\scripts\install-autostart.ps1`
-- Remove it: `.\scripts\install-autostart.ps1 -Remove`
+- Install or update the task: `powershell -ExecutionPolicy Bypass -File .\scripts\install-autostart.ps1`
+- Remove it: `powershell -ExecutionPolicy Bypass -File .\scripts\install-autostart.ps1 -Remove`
 - Stop the running server: `Get-NetTCPConnection -LocalPort 32410 -State Listen | % { Stop-Process -Id $_.OwningProcess }`
 
 ### Firewall & VPN notes (Windows)
@@ -125,7 +127,7 @@ npm --prefix client test  # client tests (media action menu)
 
 ## Legacy Android prototype (`app/`)
 
-The `app/` directory contains an earlier standalone Android prototype (`com.perplex.app`) that talks directly to a Plex server using a server URL and `X-Plex-Token`. To build it with Android Studio or Gradle, create a local `local.properties` pointing to your Android SDK (`sdk.dir=...`).
+The `app/` directory contains an earlier standalone Android prototype (`com.perplex.app`) that talks directly to a Plex server using a server URL and `X-Plex-Token`. It doesn't use PerPlex profiles or history. To build and install it, see [The Android app](SETUP.md#5-the-android-app-optional) in the setup guide.
 
 ## License
 
