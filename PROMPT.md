@@ -73,7 +73,7 @@ client/src/pages/Setup.tsx  Login.tsx  Home.tsx  Library.tsx  MediaDetail.tsx  S
 client/test/mediaMenu.test.ts
 settings.gradle  build.gradle  gradle.properties  gradlew  gradlew.bat  gradle/wrapper/*
 app/build.gradle  app/src/main/AndroidManifest.xml
-app/src/main/java/com/perplex/app/MainActivity.java  PlexClient.java  PlexItem.java  PlexItemAdapter.java
+app/src/main/java/com/perplex/app/MainActivity.java  PlexClient.java  PlexItem.java  PlexItemAdapter.java  PlexTranscode.java
 app/src/main/res/values/strings.xml  colors.xml  styles.xml
 app/src/main/res/xml/network_security_config.xml
 app/src/main/res/drawable/ic_launcher_background.xml  ic_launcher_foreground.xml  ic_launcher_monochrome.xml
@@ -318,8 +318,8 @@ Return `''` when nothing is found. Never log the value.
 ### Plex HLS rules (verified against Plex Media Server 1.43.6)
 
 - **Start the HLS timeline at 0**, so `offset=0` when creating a session. The player seeks to the resume position afterward. Starting at an offset breaks scrubbing.
-- **Call the decision endpoint first.** Before returning an HLS session to a client, request `/video/:/transcode/universal/decision` with **exactly the same query string** as `start.m3u8`, plus the header `X-Plex-Session-Identifier`. Some Plex versions reject `start.m3u8` with "session lacking decision for transcode" otherwise. If the decision isn't 2xx, return 502 "Plex could not prepare this video (HTTP n)."
-- **Include `X-Plex-Platform`.** Without it, Plex 1.43.6 returns **HTTP 400** for both `decision` and `start.m3u8`.
+- **Each session is two requests: `decision`, then `start.m3u8`.** Request `/video/:/transcode/universal/decision` with **exactly the same query string** as `start.m3u8`, plus the header `X-Plex-Session-Identifier`. Plex returns HTTP 400 for `start.m3u8` on a new session until that session has a decision. If the decision isn't 2xx, return 502 "Plex could not prepare this video (HTTP n)."
+- **Every transcode request carries `X-Plex-Platform`.** Plex returns HTTP 400 for `decision` and `start.m3u8` without it.
 
 **Gate 2:** add `server/test/plex.test.js` (Node's built-in test runner) with unit tests for:
 
@@ -696,7 +696,7 @@ android.suppressUnsupportedCompileSdk=36
 **`PlexClient(baseUrl, token)`:**
 
 - **Base URL:** normalize it (default `http://192.168.1.100:32400`, add `http://` when no scheme is given, strip trailing slashes).
-- **Requests:** `HttpURLConnection` with a 12-second connect timeout, a 30-second read timeout, `Accept: application/xml`, and the headers `X-Plex-Product: PerPlex`, `X-Plex-Version: 0.1.0`, `X-Plex-Client-Identifier: perplex-private-android`, and **`X-Plex-Platform: Android`**. Add the token as the `X-Plex-Token` query parameter.
+- **Requests:** `HttpURLConnection` with a 12-second connect timeout, a 30-second read timeout, `Accept: application/xml`, and the headers `X-Plex-Product`, `X-Plex-Version`, `X-Plex-Client-Identifier`, and `X-Plex-Platform`, taken from the `PlexTranscode` constants. Add the token as the `X-Plex-Token` query parameter, and append `PlexTranscode.identityQuery()` to every URL.
 - **Errors:** a non-2xx response throws an `IOException` with "Plex rejected the request. Check the token." for 401, or "Plex returned HTTP n." otherwise.
 - **Parsing:** use `android.util.Xml.newPullParser()`.
   - `<Directory>` in `/library/sections` becomes a SECTION whose key is `/library/sections/<key>/all` and whose subtitle is "<Type> library".
@@ -706,9 +706,18 @@ android.suppressUnsupportedCompileSdk=36
   - `fetchSections()` and `fetchChildren(key)`. Keys that start with `/` are absolute, and relative keys are joined to the base URL.
   - `fetchPlayableDetails(item)` fetches `item.key` when there's no `partKey` and returns the first VIDEO.
   - `buildDirectPlayUri(item)` returns the absolute `partKey` URL plus the token.
-  - `buildTranscodeSession(item)` generates `sessionId = "perplex-android-" + UUID`. It builds the `start.m3u8` URL with `path=<item.key>`, `mediaIndex=0`, `partIndex=0`, `protocol=hls`, `fastSeek=1`, `directPlay=0`, `directStream=1`, `subtitleSize=100`, `audioBoost=100`, `location=lan`, `session=<id>`, `X-Plex-Session-Identifier=<id>`, **`X-Plex-Platform=Android`**, the token, and the identity params. It **requests the same query string at `/video/:/transcode/universal/decision` first** and throws `IOException("Plex could not prepare this video (HTTP n).")` if that request fails. It returns the start URI and the session id.
-  - `stopTranscode(sessionId)` calls `/video/:/transcode/universal/stop?session=<id>` and ignores errors.
-  - **This method makes network calls, so it must run on the executor, never on the main thread.**
+  - `startTranscode(item)` calls `PlexTranscode.create(baseUrl, token, item.key)`, then `prepare()`, and returns the session. It makes a network call, so it runs on the executor, never on the main thread.
+
+**`PlexTranscode`:** one Plex HLS transcode session. It uses plain Java only (no `android.*` imports), so Gate 9 can compile and run it on a desktop JVM.
+
+- Constants: `PRODUCT = "PerPlex"`, `VERSION = "0.1.0"`, `CLIENT_ID = "perplex-private-android"`, `PLATFORM = "Android"`.
+- Fields: `sessionId` and `startUrl` (package-visible, final), plus private `decisionUrl` and `stopUrl`.
+- `static create(baseUrl, token, metadataKey)`: `sessionId = "perplex-android-" + UUID`. The query string is `path=<metadataKey>`, `mediaIndex=0`, `partIndex=0`, `protocol=hls`, `fastSeek=1`, `directPlay=0`, `directStream=1`, `subtitleSize=100`, `audioBoost=100`, `location=lan`, `session=<id>`, `X-Plex-Session-Identifier=<id>`, `X-Plex-Token`, then `identityQuery()`. `startUrl` and `decisionUrl` use that same query string under `/video/:/transcode/universal/start.m3u8` and `/decision`. `stopUrl` is `/video/:/transcode/universal/stop?session=<id>` with the token and `identityQuery()`. Every value is URL-encoded.
+- `prepare()`: requests `decisionUrl` and throws `IOException("Plex could not prepare this video (HTTP n).")` on a non-2xx status.
+- `stop()`: requests `stopUrl` and ignores errors.
+- `static identityQuery()`: `&X-Plex-Product=PerPlex&X-Plex-Version=0.1.0&X-Plex-Client-Identifier=perplex-private-android&X-Plex-Platform=Android`.
+- `static encode(value)`: `URLEncoder` with UTF-8, treating `null` as an empty string.
+- Requests use `HttpURLConnection` with a 12-second connect timeout, a 30-second read timeout, and the header `X-Plex-Session-Identifier: <sessionId>`.
 
 **`PlexItemAdapter extends ArrayAdapter<PlexItem>`:** two-line rows with 14dp horizontal and 10dp vertical padding. The title is white at 17sp; the subtitle is `#A9B7C2` at 13sp with 4dp top padding. It reuses `convertView`.
 
@@ -724,10 +733,11 @@ android.suppressUnsupportedCompileSdk=36
   - a black `FrameLayout` holding a `VideoView` with a `MediaController` (hidden until playback)
   - a `ListView` with the adapter
 - **Settings:** stored in `SharedPreferences "perplex"` under the keys `serverUrl`, `token`, and `transcode`. Load them in `onCreate`; save them on Connect and when the switch changes. Use `http://192.168.1.100:32400` as the default URL.
-- **Threading:** one `ExecutorService` (single thread) for network work and a main-thread `Handler` for UI updates. Shut the executor down in `onDestroy`.
+- **Threading:** one `ExecutorService` (single thread) for network work and a main-thread `Handler` for UI updates. `onDestroy` calls `endTranscode()` and then `executor.shutdown()`, so the queued stop request still runs.
 - **Connect:** with no token, show "Paste your Plex token, then tap Connect." and stop. Otherwise create the client, clear the history, show "Connecting to <url>", load the sections, and show "Libraries" with "Loaded n libraries.".
 - **Navigation:** tapping a non-playable item pushes `(title, items)` onto a history stack and loads its key. If that fails, pop the stack and show the error. Back (the button or the system back gesture) first stops playback if a video is showing; otherwise it pops the stack and restores the previous list; with an empty stack it exits the activity. The Back button is enabled only while the stack isn't empty.
-- **Play:** on the executor, call `fetchPlayableDetails`, then either `buildTranscodeSession` (Transcode on) or `buildDirectPlayUri` (off). On the main thread, show the video frame, set the URI, request focus, start playback, and enable Stop. **Stop** stops playback, hides the frame, stops the transcode session on the executor, and shows "Playback stopped.".
+- **Transcode session:** a `currentTranscode` field holds the active `PlexTranscode`. `endTranscode()` takes it, sets the field to null, and runs `session.stop()` on the executor.
+- **Play:** call `endTranscode()` and read the Transcode switch on the main thread. On the executor, call `fetchPlayableDetails`, then either `client.startTranscode(item)` (Transcode on) or `buildDirectPlayUri` (off). On the main thread, store the session in `currentTranscode`, show the video frame, set the URI (`session.startUrl` or the direct-play URI), request focus, start playback, and enable Stop. **Stop** stops playback, hides the frame, calls `endTranscode()`, and shows "Playback stopped.".
 - **Errors:** errors show their message in the status line. Never show or log the token.
 
 **Gate 9:**
@@ -739,7 +749,12 @@ android.suppressUnsupportedCompileSdk=36
 
 1. The build ends with `BUILD SUCCESSFUL`, and `app/build/outputs/apk/debug/app-debug.apk` exists.
 2. `git ls-files -s gradlew` shows mode `100755`.
-3. **Protocol check without a phone:** with Plex available, build the same transcode URL the app builds (from a small script or a JVM unit test of the URL builder), then request `decision` followed by `start.m3u8`. **Both must return 200.** Also show that removing `X-Plex-Platform` returns 400, which proves the parameter matters. Redact the token in any output.
+3. **Protocol check without a phone:** with Plex available, write a small `CheckTranscode` class in a scratch folder (not in `app/`), in `package com.perplex.app`. Compile it together with the app's own `PlexTranscode.java` using `javac` from JDK 17, and run it with the Plex URL and token in environment variables and a video's metadata key as the argument. It runs these checks in this order and exits non-zero if any fails:
+   1. A new session's `startUrl` requested **without** `prepare()` returns 400.
+   2. A new session's decision URL with `&X-Plex-Platform=Android` removed returns 400.
+   3. `create`, `prepare()`, then `startUrl` returns a body starting with `#EXTM3U`; the first variant playlist it lists returns 200; then `stop()`.
+
+   Run the checks that expect 400 first: a session created right after a successful `prepare()` from the same client id can return 200 without its own decision, which would hide a missing `prepare()`. Print status codes only, never the token.
 4. If a phone or emulator is available, run `adb install -r app/build/outputs/apk/debug/app-debug.apk` (expect `Success`). Enter the Plex URL and token, tap Connect, open a library, and play one video with Transcode on and one with it off.
 
 ---

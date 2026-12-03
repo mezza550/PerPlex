@@ -18,7 +18,6 @@ import java.util.List;
 import java.util.Locale;
 
 final class PlexClient {
-    private static final String CLIENT_ID = "perplex-private-android";
     private final String baseUrl;
     private final String token;
 
@@ -54,23 +53,14 @@ final class PlexClient {
         return Uri.parse(appendToken(toAbsoluteUrl(path)));
     }
 
-    Uri buildTranscodeUri(PlexItem item) {
-        String encodedPath = urlEncode(item.key);
-        StringBuilder url = new StringBuilder(baseUrl);
-        url.append("/video/:/transcode/universal/start.m3u8");
-        url.append("?path=").append(encodedPath);
-        url.append("&mediaIndex=0");
-        url.append("&partIndex=0");
-        url.append("&protocol=hls");
-        url.append("&fastSeek=1");
-        url.append("&directPlay=0");
-        url.append("&directStream=1");
-        url.append("&subtitleSize=100");
-        url.append("&audioBoost=100");
-        url.append("&location=lan");
-        url.append("&X-Plex-Token=").append(urlEncode(token));
-        appendPlexIdentity(url);
-        return Uri.parse(url.toString());
+    /**
+     * Creates a transcode session and asks Plex to prepare it. Makes a network call, so run it
+     * off the main thread. Play the returned session's startUrl, and call stop() when done.
+     */
+    PlexTranscode startTranscode(PlexItem item) throws IOException {
+        PlexTranscode session = PlexTranscode.create(baseUrl, token, item.key);
+        session.prepare();
+        return session;
     }
 
     String getBaseUrl() {
@@ -83,9 +73,10 @@ final class PlexClient {
         connection.setConnectTimeout(12000);
         connection.setReadTimeout(30000);
         connection.setRequestProperty("Accept", "application/xml");
-        connection.setRequestProperty("X-Plex-Product", "PerPlex");
-        connection.setRequestProperty("X-Plex-Version", "0.1.0");
-        connection.setRequestProperty("X-Plex-Client-Identifier", CLIENT_ID);
+        connection.setRequestProperty("X-Plex-Product", PlexTranscode.PRODUCT);
+        connection.setRequestProperty("X-Plex-Version", PlexTranscode.VERSION);
+        connection.setRequestProperty("X-Plex-Client-Identifier", PlexTranscode.CLIENT_ID);
+        connection.setRequestProperty("X-Plex-Platform", PlexTranscode.PLATFORM);
 
         int status = connection.getResponseCode();
         if (status < 200 || status >= 300) {
@@ -202,9 +193,7 @@ final class PlexClient {
     }
 
     private void appendPlexIdentity(StringBuilder builder) {
-        builder.append("&X-Plex-Product=PerPlex");
-        builder.append("&X-Plex-Version=0.1.0");
-        builder.append("&X-Plex-Client-Identifier=").append(CLIENT_ID);
+        builder.append(PlexTranscode.identityQuery());
     }
 
     private String toAbsoluteUrl(String key) {

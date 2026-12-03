@@ -56,6 +56,7 @@ public final class MainActivity extends Activity {
     private ListView listView;
     private VideoView videoView;
     private FrameLayout videoFrame;
+    private PlexTranscode currentTranscode;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -69,7 +70,9 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        executor.shutdownNow();
+        endTranscode();
+        // shutdown() (not shutdownNow) lets the queued transcode stop request run.
+        executor.shutdown();
     }
 
     @Override
@@ -269,13 +272,22 @@ public final class MainActivity extends Activity {
 
     private void play(PlexItem item) {
         setLoading(true, "Preparing " + item.title + "...");
+        endTranscode();
+        // Read the switch here on the main thread, not inside the background task.
+        boolean transcode = transcodeSwitch.isChecked();
         executor.execute(() -> {
             try {
                 PlexItem detailed = client.fetchPlayableDetails(item);
-                Uri uri = transcodeSwitch.isChecked()
-                        ? client.buildTranscodeUri(detailed)
-                        : client.buildDirectPlayUri(detailed);
-                main.post(() -> startPlayback(detailed.title, uri));
+                if (transcode) {
+                    PlexTranscode session = client.startTranscode(detailed);
+                    main.post(() -> {
+                        currentTranscode = session;
+                        startPlayback(detailed.title, Uri.parse(session.startUrl));
+                    });
+                } else {
+                    Uri uri = client.buildDirectPlayUri(detailed);
+                    main.post(() -> startPlayback(detailed.title, uri));
+                }
             } catch (Exception ex) {
                 main.post(() -> showError(ex));
             }
@@ -293,9 +305,19 @@ public final class MainActivity extends Activity {
 
     private void stopPlayback() {
         videoView.stopPlayback();
+        endTranscode();
         videoFrame.setVisibility(View.GONE);
         stopButton.setEnabled(false);
         setStatus("Playback stopped.");
+    }
+
+    /** Ends the active Plex transcode session, if any, in the background. */
+    private void endTranscode() {
+        PlexTranscode session = currentTranscode;
+        currentTranscode = null;
+        if (session != null) {
+            executor.execute(session::stop);
+        }
     }
 
     private void showItems(String title, List<PlexItem> items, String status) {
